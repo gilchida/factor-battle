@@ -2,13 +2,17 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1c100a">
 <title>인수분해 대전투</title>
 <style>
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
-  body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; color: #f5ecd7; }
-  #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; overscroll-behavior: none; }
+  body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; color: #f5ecd7;
+         -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #game { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; }
   video { display: none; }
   .panel {
     position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -36,7 +40,28 @@
   .big { font-size: 56px; font-weight: bold; color: #ffd76a; margin: 4px 0; }
   .rank { font-size: 22px; color: #ff9f5a; font-weight: bold; margin-bottom: 10px; line-height: 1.5; }
   .stats { line-height: 1.8; margin-bottom: 12px; }
-  .panel { max-height: 96vh; overflow-y: auto; }
+  .panel { max-height: 94vh; max-height: 94dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  .mobile-tip { display: none; font-size: 13px; color: #ffd76a; background: rgba(201,162,74,.12);
+                border: 1px dashed rgba(201,162,74,.5); border-radius: 8px; padding: 8px 10px; margin: 0 auto 10px; line-height: 1.5; }
+  @media (pointer: coarse) { .mobile-tip { display: block; } .keys { display: none; } }
+  @media (max-width: 600px), (max-height: 500px) {
+    .panel { width: 94vw; padding: 16px 14px 14px; border-radius: 12px; }
+    h1 { font-size: 24px; letter-spacing: 1px; }
+    .sub { font-size: 14px; margin-bottom: 8px; }
+    ul { font-size: 13px; line-height: 1.5; margin-bottom: 8px; padding-left: 18px; }
+    button { font-size: 17px; padding: 9px 22px; }
+    .big { font-size: 40px; }
+    .rank { font-size: 17px; }
+    .stats { font-size: 14px; }
+    .levels { gap: 6px; }
+    .levels button { font-size: 12px; padding: 6px 2px; }
+    .levels button b { font-size: 14px; }
+  }
+  /* 가로로 눕힌 휴대폰: 설명은 줄이고 버튼 위주로 */
+  @media (max-height: 500px) and (orientation: landscape) {
+    .panel ul { display: none; }
+    .levels { grid-template-columns: repeat(8, 1fr); }
+  }
   .lv-title { margin-top: 16px; font-size: 14px; color: #e8c98a; border-top: 1px solid rgba(201,162,74,.35); padding-top: 12px; }
   .levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
   .levels button { margin: 0; padding: 8px 4px; font-size: 14px; line-height: 1.3; color: #f0dcb4; background: #3b2615; border: 1px solid #7a5a2a; }
@@ -61,6 +86,7 @@
     <li>총 <b>8단계</b>, 단계마다 60초. <b>목표 점수</b>를 넘기면 다음 단계로!</li>
     <li>단계가 오를수록 전쟁터가 치열해지고 <b>칼과 갑옷</b>이 강해집니다.</li>
   </ul>
+  <div class="mobile-tip">📱 휴대폰은 벽이나 거치대에 <b>세워 두고</b>, 상반신과 두 팔이 화면에 다 들어오게 <b>1.5~2m</b> 떨어져서 하세요. 가로로 눕히면 더 넓게 휘두를 수 있어요.</div>
   <div class="status" id="loadStatus">카메라와 포즈 모델 준비 중…</div>
   <button id="startBtn" disabled>1단계부터 출전</button>
   <div class="hint">또는 양손을 머리 위로 들어 올리면 1단계부터 출전합니다<div class="prog"><i id="raiseBar1"></i></div></div>
@@ -96,8 +122,15 @@ const againBtn = document.getElementById("againBtn");
 const menuBtn = document.getElementById("menuBtn");
 const raiseBars = [document.getElementById("raiseBar1"), document.getElementById("raiseBar2")];
 
-const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+// 휴대폰/태블릿(터치 화면) 여부: 해상도와 효과를 가볍게
+const IS_MOBILE = matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const DPR = Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1 : 1.5);
 let W = 0, H = 0;
+let U = 0;          // 크기 기준 단위 = 화면 가로·세로 중 짧은 쪽 (세로 화면 대응)
+let SAFE_TOP = 0;   // 노치 영역 높이
+const safeProbe = document.createElement("div");
+safeProbe.style.cssText = "position:fixed;top:0;left:0;height:env(safe-area-inset-top,0px);width:1px;pointer-events:none;visibility:hidden";
+document.body.appendChild(safeProbe);
 let bgCanvas = null;
 let bgFires = [];
 const FONT = '"Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
@@ -209,10 +242,13 @@ const SW = () => SWORDS[currentLevel - 1];
 function resize() {
   W = canvas.width = Math.round(innerWidth * DPR);
   H = canvas.height = Math.round(innerHeight * DPR);
+  U = Math.min(W, H);
+  SAFE_TOP = (safeProbe.getBoundingClientRect().height || 0) * DPR;
   renderBackground();
   initEmbers();
 }
 addEventListener("resize", resize);
+addEventListener("orientationchange", () => setTimeout(resize, 300));
 
 // ---------- 전쟁터 배경 ----------
 function seeded(seed) {
@@ -403,7 +439,7 @@ function drawFires(t) {
 
 // 날리는 불씨/먼지
 let embers = [];
-function initEmbers() { embers = Array.from({ length: TH().emberN }, () => newEmber(true)); }
+function initEmbers() { embers = Array.from({ length: Math.round(TH().emberN * (IS_MOBILE ? 0.5 : 1)) }, () => newEmber(true)); }
 function newEmber(anyY) {
   return { x: rand(0, W), y: anyY ? rand(0, H) : H + 10, vy: -rand(0.03, 0.1) * H, vx: rand(-0.02, 0.02) * H, s: rand(1, 3) * DPR, a: rand(0.4, 1) };
 }
@@ -458,7 +494,7 @@ const sndFail = () => [392, 330, 262].forEach((f, i) => tone("triangle", f, f * 
 // ---------- 과일 ----------
 const TYPES = ["watermelon", "pumpkin", "pear", "apple", "orange"];
 const JUICE = { watermelon: "#ff3b5c", pumpkin: "#ff9f1a", pear: "#e3ef7a", apple: "#fff3c4", orange: "#ffae3b" };
-const radiusFor = (n) => H * (0.05 + 0.03 * Math.min(1, Math.log(n) / Math.log(48)));
+const radiusFor = (n) => U * (0.05 + 0.03 * Math.min(1, Math.log(n) / Math.log(48)));
 
 function fruitPath(type, r) {
   ctx.beginPath();
@@ -580,8 +616,16 @@ function setLevel(n) {
   renderBackground(); initEmbers();
 }
 
+// 게임 중 화면이 꺼지지 않게 (지원하는 브라우저만)
+let wakeLock = null;
+async function keepAwake() {
+  try { if ("wakeLock" in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); } } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && mode !== "menu") keepAwake(); });
+
 function startGame() {
   audio();
+  keepAwake();
   renderBackground(); initEmbers();
   fruits = []; particles = []; popups = []; slashes = [];
   score = 0; timeLeft = GAME_TIME; elapsed = 0; spawnT = 0.5;
@@ -649,7 +693,7 @@ function spawnFruit(t) {
   fruits.push({
     n, type: pick(TYPES), r,
     x: rand(W * 0.1, W * 0.9), y: -r * 1.2,
-    vx: rand(-1, 1) * H * 0.04, vy: rand(0.03, 0.08) * H,
+    vx: rand(-1, 1) * U * 0.04, vy: rand(0.03, 0.08) * H,
     rot: 0, vr: rand(-1, 1), immuneUntil: t,
   });
 }
@@ -658,7 +702,7 @@ function addPopup(x, y, text, color, size = 1) { popups.push({ x, y, text, color
 function burst(x, y, color, count, speed) {
   for (let i = 0; i < count; i++) {
     const a = rand(0, Math.PI * 2), s = rand(0.3, 1) * speed;
-    particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - speed * 0.3, life: rand(0.5, 0.9), color, size: rand(0.004, 0.01) * H });
+    particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - speed * 0.3, life: rand(0.5, 0.9), color, size: rand(0.004, 0.01) * U });
   }
 }
 
@@ -666,7 +710,7 @@ function sliceFruit(f, sw, t) {
   slashes.push({ x: f.x, y: f.y, dx: sw.d.x, dy: sw.d.y, r: f.r * 1.5, life: 0.25 });
   if (isPrime(f.n)) {
     score = Math.max(0, score - 20); primeHits++; combo = 0;
-    burst(f.x, f.y, "#ff3030", 22, H * 0.5);
+    burst(f.x, f.y, "#ff3030", 22, U * 0.5);
     addPopup(f.x, f.y - f.r, `${f.n}은 소수! −20`, "#ff6b5b", 1.2);
     shake = 0.35; redFlash = 0.5; sndBad();
     return;
@@ -676,14 +720,14 @@ function sliceFruit(f, sw, t) {
   lastCutT = t; bestCombo = Math.max(bestCombo, combo); cuts++;
   const pts = Math.min(30, 10 + (combo - 1) * 5);
   score += pts;
-  burst(f.x, f.y, JUICE[f.type], 18, H * 0.45);
+  burst(f.x, f.y, JUICE[f.type], 18, U * 0.45);
   addPopup(f.x, f.y - f.r * 1.2, `${f.n} = ${a} × ${b}  +${pts}`, "#fff59d", 1.0);
   sndCut();
   for (const [val, sgn] of [[a, -1], [b, 1]]) {
     fruits.push({
       n: val, type: f.type, r: radiusFor(val),
       x: f.x + sw.n.x * sgn * f.r * 0.5, y: f.y + sw.n.y * sgn * f.r * 0.5,
-      vx: f.vx * 0.3 + sw.n.x * sgn * H * 0.22,
+      vx: f.vx * 0.3 + sw.n.x * sgn * U * 0.22,
       vy: Math.min(f.vy * 0.2, 0) - H * 0.3 + sw.n.y * sgn * H * 0.08,
       rot: f.rot, vr: sgn * 3, immuneUntil: t + 0.35,
     });
@@ -808,7 +852,7 @@ const ARMS = {
   R: { e: 14, w: 16, pinky: 18, index: 20 },
 };
 const armState = { L: { prev: null, trail: [], speed: 0, lastWhoosh: 0, sword: null }, R: { prev: null, trail: [], speed: 0, lastWhoosh: 0, sword: null } };
-const FAST = () => H * 0.8;
+const FAST = () => U * 0.8;
 
 function computeSword(side) {
   const a = ARMS[side];
@@ -956,7 +1000,7 @@ function headInfo() {
     const fr = shoulderFrame(); if (!fr) return null;
     u = fr.sw * 0.45; cx = nose.x; cy = (ley.y + rey.y) / 2;
   }
-  return { cx, cy, u: Math.max(u, H * 0.05), ang, nose };
+  return { cx, cy, u: Math.max(u, U * 0.05), ang, nose };
 }
 
 // 원본 영상에서 얼굴을 타원으로 잘라 팝아트 테두리와 함께 맨 위에 그림
@@ -1111,7 +1155,7 @@ function drawHelmet() {
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 function drawSkeleton() {
   ctx.lineCap = "round";
-  ctx.strokeStyle = "rgba(120,230,255,0.55)"; ctx.lineWidth = H * 0.006;
+  ctx.strokeStyle = "rgba(120,230,255,0.55)"; ctx.lineWidth = U * 0.006;
   for (const [a, b] of BONES) {
     if (P[a].v > 0.5 && P[b].v > 0.5) { ctx.beginPath(); ctx.moveTo(P[a].x, P[a].y); ctx.lineTo(P[b].x, P[b].y); ctx.stroke(); }
   }
@@ -1120,7 +1164,7 @@ function drawSkeleton() {
   }
   ctx.fillStyle = "rgba(200,245,255,0.85)";
   for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
-    if (P[i].v > 0.5) { ctx.beginPath(); ctx.arc(P[i].x, P[i].y, H * 0.008, 0, Math.PI * 2); ctx.fill(); }
+    if (P[i].v > 0.5) { ctx.beginPath(); ctx.arc(P[i].x, P[i].y, U * 0.008, 0, Math.PI * 2); ctx.fill(); }
   }
 }
 
@@ -1155,7 +1199,7 @@ function drawSword(st, t) {
   }
 
   ctx.save();
-  if (S.aura || fast) { ctx.shadowColor = S.glow; ctx.shadowBlur = H * (fast ? 0.035 : 0.018) * (S.aura ? 1.3 : 1); }
+  if (S.aura || fast) { ctx.shadowColor = S.glow; ctx.shadowBlur = U * (fast ? 0.035 : 0.018) * (S.aura ? 1.3 : 1); }
   const g = ctx.createLinearGradient(s.guard.x + n.x * bw, s.guard.y + n.y * bw, s.guard.x - n.x * bw, s.guard.y - n.y * bw);
   g.addColorStop(0, S.blade[0]); g.addColorStop(0.5, S.blade[1]); g.addColorStop(1, S.blade[2]);
   ctx.fillStyle = g;
@@ -1196,35 +1240,40 @@ function drawSword(st, t) {
 }
 
 // ---------- HUD ----------
-function outlinedText(text, x, y, size, color, align = "left") {
+function outlinedText(text, x, y, size, color, align = "left", maxW = W * 0.94) {
   ctx.font = `bold ${Math.round(size)}px ${FONT}`;
   ctx.textAlign = align; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
   ctx.lineWidth = size * 0.18; ctx.strokeStyle = "rgba(20,10,5,0.9)";
-  ctx.strokeText(text, x, y);
-  ctx.fillStyle = color; ctx.fillText(text, x, y);
+  ctx.strokeText(text, x, y, maxW);
+  ctx.fillStyle = color; ctx.fillText(text, x, y, maxW);
 }
 
 function drawHUD(t) {
   const L = LV();
-  const pad = H * 0.03;
-  outlinedText(`전공 ${score}`, pad, pad + H * 0.03, H * 0.055, "#ffd76a");
-  // 목표 진행 막대
-  const tx = pad, ty = pad + H * 0.075, tw = W * 0.2, th = H * 0.018;
-  ctx.fillStyle = "rgba(20,10,5,0.7)"; ctx.fillRect(tx - 3, ty - 3, tw + 6, th + 6);
+  const portrait = H > W;
+  const pad = U * 0.03 + SAFE_TOP;
   const ok = score >= L.target;
+  const half = W * 0.46;
+  outlinedText(`전공 ${score}`, U * 0.03, pad + U * 0.03, U * (portrait ? 0.065 : 0.055), "#ffd76a", "left", half);
+  // 목표 진행 막대
+  const tx = U * 0.03, ty = pad + U * (portrait ? 0.085 : 0.075), tw = W * (portrait ? 0.3 : 0.2), th = U * 0.018;
+  ctx.fillStyle = "rgba(20,10,5,0.7)"; ctx.fillRect(tx - 3, ty - 3, tw + 6, th + 6);
   ctx.fillStyle = ok ? "#9be27a" : "#ffb84a";
   ctx.fillRect(tx, ty, tw * Math.min(1, score / L.target), th);
-  outlinedText(ok ? `목표 ${L.target} 달성!` : `목표 ${L.target}`, tx + tw + H * 0.02, ty + th / 2, H * 0.03, ok ? "#9be27a" : "#fff3d6");
-  // 타이머
-  const bw = W * 0.3, bh = H * 0.02, bx = (W - bw) / 2, by = pad;
+  const goalTxt = ok ? `목표 ${L.target} 달성!` : `목표 ${L.target}`;
+  if (portrait) outlinedText(goalTxt, tx, ty + th + U * 0.03, U * 0.035, ok ? "#9be27a" : "#fff3d6", "left", half);
+  else outlinedText(goalTxt, tx + tw + U * 0.02, ty + th / 2, U * 0.03, ok ? "#9be27a" : "#fff3d6");
+  // 타이머 (세로 화면에서는 두 번째 줄 가운데)
+  const bw = W * (portrait ? 0.5 : 0.3), bh = U * 0.02, bx = (W - bw) / 2, by = portrait ? pad + U * 0.2 : pad;
   ctx.fillStyle = "rgba(20,10,5,0.7)"; ctx.fillRect(bx - 3, by - 3, bw + 6, bh + 6);
   ctx.fillStyle = timeLeft > 10 ? "#e0b44a" : (Math.floor(t * 4) % 2 ? "#ff4b3a" : "#ff8a5a");
   ctx.fillRect(bx, by, bw * (timeLeft / GAME_TIME), bh);
-  outlinedText(`${Math.ceil(timeLeft)}초`, W / 2, by + bh + H * 0.035, H * 0.045, timeLeft > 10 ? "#fff3d6" : "#ff6b5b", "center");
+  outlinedText(`${Math.ceil(timeLeft)}초`, W / 2, by + bh + U * 0.035, U * 0.045, timeLeft > 10 ? "#fff3d6" : "#ff6b5b", "center");
   // 단계
-  outlinedText(`${currentLevel}단계 · ${L.name}`, W - pad, pad + H * 0.03, H * 0.045, "#ffd76a", "right");
-  outlinedText(`${TH().title} · ${SW().name}`, W - pad, pad + H * 0.08, H * 0.028, "#f0dcb4", "right");
-  if (combo > 1 && t - lastCutT < 1.3) outlinedText(`${combo} 연속 베기!`, W - pad, pad + H * 0.13, H * 0.045, "#7fe0ff", "right");
+  const rx = W - U * 0.03;
+  outlinedText(`${currentLevel}단계 · ${L.name}`, rx, pad + U * 0.03, U * (portrait ? 0.05 : 0.045), "#ffd76a", "right", half);
+  outlinedText(`${TH().title} · ${SW().name}`, rx, pad + U * (portrait ? 0.095 : 0.08), U * (portrait ? 0.035 : 0.028), "#f0dcb4", "right", half);
+  if (combo > 1 && t - lastCutT < 1.3) outlinedText(`${combo} 연속 베기!`, rx, pad + U * (portrait ? 0.15 : 0.13), U * 0.045, "#7fe0ff", "right", half);
 }
 
 // ---------- 메인 루프 ----------
@@ -1243,7 +1292,7 @@ function frame() {
   updateGame(dt, t);
 
   ctx.save();
-  if (shake > 0) ctx.translate(rand(-1, 1) * H * 0.015 * shake / 0.35, rand(-1, 1) * H * 0.015 * shake / 0.35);
+  if (shake > 0) ctx.translate(rand(-1, 1) * U * 0.015 * shake / 0.35, rand(-1, 1) * U * 0.015 * shake / 0.35);
 
   if (bgCanvas) ctx.drawImage(bgCanvas, 0, 0);
   drawFires(t);
@@ -1269,7 +1318,7 @@ function frame() {
 
   for (const s of slashes) {
     const a = s.life / 0.25;
-    ctx.strokeStyle = `rgba(255,255,255,${a})`; ctx.lineWidth = H * 0.012 * a; ctx.lineCap = "round";
+    ctx.strokeStyle = `rgba(255,255,255,${a})`; ctx.lineWidth = U * 0.012 * a; ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(s.x - s.dx * s.r, s.y - s.dy * s.r); ctx.lineTo(s.x + s.dx * s.r, s.y + s.dy * s.r); ctx.stroke();
   }
   for (const p of particles) {
@@ -1286,7 +1335,7 @@ function frame() {
 
   for (const p of popups) {
     ctx.globalAlpha = clamp(p.life / 0.5, 0, 1);
-    outlinedText(p.text, p.x, p.y, H * 0.04 * p.size, p.color, "center");
+    outlinedText(p.text, p.x, p.y, U * 0.04 * p.size, p.color, "center");
   }
   ctx.globalAlpha = 1;
   ctx.restore();
@@ -1300,15 +1349,15 @@ function frame() {
   if (mode === "play" || mode === "count") drawHUD(t);
   if (mode === "count") {
     const L = LV();
-    outlinedText(`${currentLevel}단계 · ${L.name}`, W / 2, H * 0.24, H * 0.08, "#ffd76a", "center");
-    outlinedText(`전장: ${TH().title}   |   무기: ${SW().name}   |   목표 ${L.target}점`, W / 2, H * 0.32, H * 0.035, "#fff3d6", "center");
+    outlinedText(`${currentLevel}단계 · ${L.name}`, W / 2, H * 0.24, U * 0.08, "#ffd76a", "center");
+    outlinedText(`전장: ${TH().title}   |   무기: ${SW().name}   |   목표 ${L.target}점`, W / 2, H * 0.32, U * 0.035, "#fff3d6", "center");
     const n = Math.ceil(countT);
-    if (n <= 3) outlinedText(String(n), W / 2, H * 0.5, H * 0.22, "#ffd76a", "center");
-    outlinedText("합성수는 베고, 소수는 지켜라!", W / 2, H * 0.68, H * 0.05, "#fff3d6", "center");
+    if (n <= 3) outlinedText(String(n), W / 2, H * 0.5, U * 0.22, "#ffd76a", "center");
+    outlinedText("합성수는 베고, 소수는 지켜라!", W / 2, H * 0.68, U * 0.05, "#fff3d6", "center");
   }
-  if (mode === "play" && elapsed < 1.2) outlinedText("전투 시작!", W / 2, H * 0.45, H * 0.14, "#ff9f5a", "center");
+  if (mode === "play" && elapsed < 1.2) outlinedText("전투 시작!", W / 2, H * 0.45, U * 0.14, "#ff9f5a", "center");
   if ((mode === "play" || mode === "count") && !P && video.readyState >= 2) {
-    outlinedText("카메라 앞에 상반신과 두 팔이 보이게 서 주세요", W / 2, H * 0.92, H * 0.035, "#fff3d6", "center");
+    outlinedText("카메라 앞에 상반신과 두 팔이 보이게 서 주세요", W / 2, H * 0.92, U * 0.035, "#fff3d6", "center");
   }
 
   requestAnimationFrame(frame);
@@ -1320,8 +1369,18 @@ async function init() {
   updateMenu();
   requestAnimationFrame(frame);
   try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error("이 브라우저/주소에서는 카메라를 쓸 수 없어요. https 주소로 열었는지 확인해 주세요.");
+    }
+    // 휴대폰은 해상도를 낮춰 처리 부담을 줄임 (세로 화면이면 세로 영상 요청)
+    const long = IS_MOBILE ? 640 : 1280, short = IS_MOBILE ? 480 : 720;
+    const portraitCam = innerHeight > innerWidth;
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" }, audio: false,
+      video: {
+        width: { ideal: portraitCam ? short : long }, height: { ideal: portraitCam ? long : short },
+        facingMode: "user",
+      },
+      audio: false,
     });
     video.srcObject = stream;
     await new Promise((r) => (video.readyState >= 1 ? r() : (video.onloadedmetadata = r)));
